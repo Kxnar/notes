@@ -1,0 +1,343 @@
+# yaml-language-server: $schema=./quartz/plugins/quartz-plugins.schema.json
+#
+# Quartz config for kxnar.github.io/notes.
+#
+# Two things here are load-bearing and easy to undo by accident:
+#
+#   1. `explicit-publish` is enabled. NOTHING is published unless the note
+#      carries `publish: true` in its properties. This vault holds course
+#      material, personal feedback and third-party writing, so the filter
+#      has to fail closed — the cost of a mistake is asymmetric.
+#
+#   2. `content-index` must stay enabled. kxnar.github.io reads the
+#      contentIndex.json it emits to draw the vault graph; turning it off
+#      silently breaks the graph on the main site with no error there.
+#
+# Note that filters only gate MARKDOWN. Quartz's own docs are explicit that
+# non-markdown files are emitted and public regardless of any filter — so
+# PDFs and images are stopped by ignorePatterns below and by sync-vault.ps1,
+# which only ever copies *.md in the first place.
+
+configuration:
+  pageTitle: kenar's notes
+  pageTitleSuffix: ""
+  enableSPA: true
+  enablePopovers: true
+  locale: en-GB
+  # No protocol, no trailing slash. This is a project page under the user
+  # site kxnar.github.io, so the subpath is part of the base URL.
+  baseUrl: kxnar.github.io/notes
+  ignorePatterns:
+    - .obsidian
+    - .trash
+    - templates
+    - private
+    # Belt and braces: sync-vault.ps1 only copies *.md, so none of these
+    # should ever reach the repo. If one does, it stops here.
+    - "**/*.pdf"
+    - "**/*.png"
+    - "**/*.jpg"
+    - "**/*.jpeg"
+    # OneDrive conflict copies. A vault that lives in OneDrive can sprout
+    # "Note-DESKTOP-AB1CD.md" beside "Note.md" without anyone noticing, and
+    # a conflict copy of a published note is a published note.
+    - "**/*-DESKTOP-*"
+    - "**/*-LAPTOP-*"
+  theme:
+    fontOrigin: googleFonts
+    cdnCaching: true
+    typography:
+      header: IBM Plex Mono
+      body: IBM Plex Mono
+      code: IBM Plex Mono
+    # Tuned toward the terminal palette on kxnar.github.io so the two don't
+    # read as unrelated sites.
+    colors:
+      lightMode:
+        light: "#faf8f5"
+        lightgray: "#e3ded4"
+        gray: "#a8a093"
+        darkgray: "#3a3733"
+        dark: "#1c1a17"
+        secondary: "#3f6f66"
+        tertiary: "#7eb8b0"
+        highlight: rgba(126, 184, 176, 0.15)
+        textHighlight: "#7eb8b055"
+      darkMode:
+        light: "#0a0a0a"
+        lightgray: "#1e1e1e"
+        gray: "#555555"
+        darkgray: "#c9c5bd"
+        dark: "#f0ede6"
+        secondary: "#7eb8b0"
+        tertiary: "#5c8f88"
+        highlight: rgba(126, 184, 176, 0.12)
+        textHighlight: "#7eb8b055"
+
+plugins:
+  - source: "@quartz-community/created-modified-date"
+    enabled: true
+    options:
+      defaultDateType: modified
+      priority:
+        - frontmatter
+        - git
+        - filesystem
+    order: 10
+  - source: "@quartz-community/syntax-highlighting"
+    enabled: true
+    options:
+      theme:
+        light: github-light
+        dark: github-dark
+      keepBackground: false
+    order: 20
+  - source: "@quartz-community/obsidian-flavored-markdown"
+    enabled: true
+    options:
+      enableInHtmlEmbed: false
+      enableCheckbox: true
+    order: 30
+  - source: "@quartz-community/github-flavored-markdown"
+    enabled: true
+    order: 40
+  - source: "@quartz-community/table-of-contents"
+    enabled: true
+    order: 50
+    layout:
+      position: right
+      priority: 30
+  # Populates each note's `links`, which is what the graph on the main site
+  # is drawn from. Disabling this empties the graph.
+  - source: "@quartz-community/crawl-links"
+    enabled: true
+    options:
+      markdownLinkResolution: shortest
+    order: 60
+  - source: "@quartz-community/description"
+    enabled: true
+    order: 70
+  # Maths notes are most of the point here; without this every $\mathcal{F}$
+  # renders as literal source.
+  - source: "@quartz-community/latex"
+    enabled: true
+    options:
+      renderEngine: katex
+    order: 80
+  - source: "@quartz-community/citations"
+    enabled: false
+    order: 85
+  - source: "@quartz-community/hard-line-breaks"
+    enabled: false
+    order: 90
+  - source: "@quartz-community/ox-hugo"
+    enabled: false
+    order: 91
+  - source: "@quartz-community/roam"
+    enabled: false
+    order: 92
+  - source: "@quartz-community/quartz-fonts"
+    enabled: true
+  - source: "@quartz-themes/core"
+    enabled: false
+    options:
+      theme: tokyo-night
+      mode: both
+
+  # --- publication gate -------------------------------------------------
+  # Opt-in, not opt-out. `draft: true` still wins as an override, so a note
+  # can be pulled back without deleting its publish flag.
+  - source: "@quartz-community/remove-draft"
+    enabled: true
+  - source: "@quartz-community/explicit-publish"
+    enabled: true
+  # ----------------------------------------------------------------------
+
+  # Renaming a published note changes its URL and 404s every inbound link.
+  # This turns an `aliases:` entry into a redirect from the old slug.
+  - source: "@quartz-community/alias-redirects"
+    enabled: true
+
+  # Emits static/contentIndex.json — read by kxnar.github.io's graph.
+  # RSS off: a feed of revision notes has no audience.
+  - source: "@quartz-community/content-index"
+    enabled: true
+    options:
+      enableSiteMap: true
+      enableRSS: false
+      includeEmptyFiles: false
+
+  - source: "@quartz-community/favicon"
+    enabled: true
+  - source: "@quartz-community/og-image"
+    enabled: true
+  # Off deliberately. This emits a CNAME file, which tells GitHub Pages to
+  # serve a custom apex domain. There isn't one — this is a subpath of a
+  # github.io user site — and a stray CNAME would break the deploy.
+  - source: "@quartz-community/cname"
+    enabled: false
+  - source: "@quartz-community/canvas-page"
+    enabled: true
+  - source: "@quartz-community/content-page"
+    enabled: true
+  - source: "@quartz-community/folder-page"
+    enabled: true
+  - source: "@quartz-community/tag-page"
+    enabled: true
+  - source: "@quartz-community/explorer"
+    enabled: true
+    layout:
+      position: left
+      priority: 50
+  - source: "@quartz-community/graph"
+    enabled: true
+    layout:
+      position: right
+      priority: 10
+  - source: "@quartz-community/search"
+    enabled: true
+    layout:
+      position: left
+      priority: 20
+      group: toolbar
+      groupOptions:
+        grow: true
+  - source: "@quartz-community/backlinks"
+    enabled: true
+    layout:
+      position: right
+      priority: 50
+  - source: "@quartz-community/article-title"
+    enabled: true
+    layout:
+      position: beforeBody
+      priority: 10
+  - source: "@quartz-community/content-meta"
+    enabled: true
+    layout:
+      position: beforeBody
+      priority: 20
+  - source: "@quartz-community/tag-list"
+    enabled: false
+    layout:
+      position: beforeBody
+      priority: 30
+  - source: "@quartz-community/page-title"
+    enabled: true
+    layout:
+      position: left
+      priority: 10
+  - source: "@quartz-community/darkmode"
+    enabled: true
+    layout:
+      position: left
+      priority: 30
+      group: toolbar
+  - source: "@quartz-community/reader-mode"
+    enabled: true
+    layout:
+      position: left
+      priority: 35
+      group: toolbar
+  - source: "@quartz-community/breadcrumbs"
+    enabled: true
+    layout:
+      position: beforeBody
+      priority: 5
+      condition: not-index
+  - source: "@quartz-community/comments"
+    enabled: false
+    options:
+      provider: giscus
+      options: {}
+    layout:
+      position: afterBody
+      priority: 10
+  - source: "@quartz-community/footer"
+    enabled: true
+    options:
+      links:
+        kxnar.github.io: https://kxnar.github.io
+        github: https://github.com/kxnar
+    layout:
+      position: footer
+      priority: 50
+  - source: "@quartz-community/recent-notes"
+    enabled: false
+  - source: "@quartz-community/spacer"
+    enabled: true
+    options: {}
+    order: 25
+    layout:
+      position: left
+      priority: 25
+      display: mobile-only
+  - source: "@quartz-community/bases-page"
+    enabled: true
+    options: {}
+    order: 50
+  # Hides `publish`/`draft` from the rendered property table — they're
+  # plumbing, not content.
+  - source: "@quartz-community/note-properties"
+    enabled: true
+    options:
+      includeAll: false
+      includedProperties:
+        - description
+        - tags
+        - aliases
+      excludedProperties:
+        - publish
+        - draft
+      hidePropertiesView: false
+      delimiters: ---
+      language: yaml
+    order: 5
+    layout:
+      position: beforeBody
+      priority: 15
+      display: all
+  - source: "@quartz-community/unlisted-pages"
+    enabled: true
+    options: {}
+    order: 45
+  - source: "@quartz-community/encrypted-pages"
+    enabled: true
+    options:
+      iterations: 600000
+      passwordField: password
+      unlistWhenEncrypted: false
+      outputPath: static/encryptedContentIndex.json
+    order: 900
+  - source: "@quartz-community/stacked-pages"
+    enabled: false
+    layout:
+      position: afterBody
+      priority: 50
+      display: all
+
+layout:
+  groups:
+    toolbar:
+      priority: 35
+      direction: row
+      gap: 0.5rem
+  byPageType:
+    "404":
+      positions:
+        beforeBody: []
+        left: []
+        right: []
+    content: {}
+    folder:
+      exclude:
+        - reader-mode
+      positions:
+        right: []
+    tag:
+      exclude:
+        - reader-mode
+      positions:
+        right: []
+    canvas: {}
+    bases: {}

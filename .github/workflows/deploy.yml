@@ -1,0 +1,103 @@
+name: Deploy notes to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Quartz reads git history to date each note. Without the full
+          # history every page claims to have been written today.
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - run: npm ci
+      - run: npx quartz plugin install --from-config
+      - run: npx quartz build
+
+      # --- guards -------------------------------------------------------
+      # These three run before the artifact is uploaded, so a leak is a red
+      # build rather than a live URL. The vault holds course material and
+      # third-party writing; the cost of publishing the wrong file is not
+      # symmetric with the cost of a failed deploy.
+
+      - name: Guard - the publication gate is actually on
+        run: |
+          if grep -rqil 'NOT-PUBLISHED-canary\|not-published-canary' public/; then
+            echo "::error::Canary note reached the build - explicit-publish is not filtering."
+            grep -ril 'canary' public/ || true
+            exit 1
+          fi
+          echo "OK: canary absent"
+
+      - name: Guard - no binaries in the output
+        run: |
+          hits=$(find public -type f \( -iname '*.pdf' -o -iname '*.doc*' -o -iname '*.xls*' \) | head -20)
+          if [ -n "$hits" ]; then
+            echo "::error::Non-markdown files reached the build. Quartz filters do NOT gate these."
+            echo "$hits"
+            exit 1
+          fi
+          echo "OK: no documents in output"
+
+      - name: Guard - the graph index exists
+        run: |
+          test -s public/static/contentIndex.json || {
+            echo "::error::contentIndex.json missing - kxnar.github.io's graph reads this."
+            exit 1
+          }
+          echo "OK: contentIndex.json present"
+
+      # --- slim graph index ---------------------------------------------
+      # contentIndex.json embeds the full plaintext of every note, so it is
+      # megabytes of download to draw a few hundred dots. The site's graph
+      # only ever reads `title` and `links`, so emit a copy with just those
+      # and let it prefer this one. Measured ~80% smaller on stub content and
+      # far more once notes carry real prose.
+
+      - name: Emit slim graph index
+        run: |
+          node -e '
+            const fs = require("fs");
+            const src = "public/static/contentIndex.json";
+            const out = "public/static/graphIndex.json";
+            const index = JSON.parse(fs.readFileSync(src, "utf8"));
+            const slim = {};
+            for (const [slug, entry] of Object.entries(index)) {
+              slim[slug] = { title: entry.title, links: entry.links || [] };
+            }
+            fs.writeFileSync(out, JSON.stringify(slim));
+            const kb = f => (fs.statSync(f).size / 1024).toFixed(1) + " KB";
+            console.log(`${src} ${kb(src)} -> ${out} ${kb(out)}`);
+          '
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
