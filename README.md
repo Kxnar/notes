@@ -8,11 +8,19 @@ for production.
 
 ---
 
-## Publication is opt-in
+## Publication is opt-in, and gated at the copy step
 
-**A note goes live only if its properties contain `publish: true`.** Everything
-else in `content/` is filtered out at build time by the `explicit-publish`
-plugin, enabled in `quartz.config.yaml`.
+**A note reaches this repo only if its properties contain `publish: true`.**
+
+That distinction matters: **this repository is public.** Anything in `content/`
+is readable by anyone the moment it is pushed, whatever the build then chooses
+to render. So the publication decision is made by `sync-vault.ps1` when it
+decides what to copy — not by a build-time filter deciding what to render.
+Unpublished notes never leave the vault.
+
+The `explicit-publish` plugin is still enabled in `quartz.config.yaml` and still
+filters at build time. It is now a second line of defence rather than the only
+one.
 
 This is deliberately the fail-closed direction. The vault holds course
 material, marked work, personal feedback and other people's writing, mixed in
@@ -21,9 +29,21 @@ note on the public side by default, and would leak the first time something new
 landed at the vault root. Opt-in cannot do that.
 
 In Obsidian: open the note, add a property called `publish`, set it to `true`.
+Both `publish: true` and `publish: "true"` are accepted, so it does not matter
+whether the property is typed as Checkbox or as Text.
 
 `draft: true` overrides it, so a note can be pulled back without losing its
 publish flag.
+
+### Published notes are flattened
+
+By default a published note is copied to the **root** of `content/`, whatever
+folder it lived in. A note in `2 atomic/` would otherwise publish to
+`/notes/2-atomic/<slug>`, putting the vault's PARA numbering in every public
+URL and breaking the flat slugs `kxnar.github.io`'s `MODULES` table expects.
+
+Two published notes sharing a filename is an error, not a race — the sync
+refuses to run. Pass `-PreserveStructure` to keep the folder layout instead.
 
 ### What the filter does not cover
 
@@ -31,7 +51,7 @@ Quartz's filters gate **markdown only**. Its docs are explicit that images,
 PDFs and other binaries are emitted and publicly reachable regardless of any
 filter setting. Three separate things stop them here:
 
-1. `sync-vault.ps1` copies `*.md` and nothing else — a PDF never enters the repo.
+1. `sync-vault.ps1` reads `*.md` and nothing else — a PDF never enters the repo.
 2. `ignorePatterns` in `quartz.config.yaml` excludes them again at build time.
 3. A CI guard fails the build if any document file reaches `public/`.
 
@@ -51,8 +71,13 @@ git commit -m "notes: sync"
 git push
 ```
 
-The mirror is one-way and destructive in the repo direction: `/MIR` propagates
-deletions, so `git status` reflects exactly what is about to change. Read it.
+The mirror is one-way and destructive in the repo direction: unpublishing a note
+— removing the flag, or setting `draft: true` — deletes it here on the next sync,
+so `git status` reflects exactly what is about to change. Read it.
+
+Two files in `content/` are owned by this repo rather than the vault, and the
+sync never deletes them: `index.md` (the landing page, which has to exist even
+when nothing is published) and `NOT-PUBLISHED-canary.md` (the CI fixture below).
 
 Pass `-WhatIf` to see what would change without touching anything.
 
@@ -140,10 +165,12 @@ the `links` array each entry carries. Disabling either empties the graph on the
 main site with no error message there — which is why CI guards
 `contentIndex.json`.
 
-One subtlety the site handles: Quartz keys folder notes by their **full** slug
-(`discrete-maths/index`) but emits links to them as **simple** slugs
-(`discrete-maths`). `content/discrete-maths/index.md` exists as a live
-regression test for that.
+One subtlety the site does **not** yet handle: Quartz keys folder notes by their
+**full** slug (`discrete-maths/index`) but emits links to them as **simple**
+slugs (`discrete-maths`), so a folder note renders as an orphaned dot until
+`normalise()` in `notes-graph.js` collapses the two. Flattening on sync avoids
+producing folder notes in the first place, so this only bites if you run with
+`-PreserveStructure`.
 
 ---
 
@@ -151,12 +178,15 @@ regression test for that.
 
 | path | what |
 | --- | --- |
-| `content/` | the mirrored vault — **generated, do not hand-edit** |
-| `quartz.config.yaml` | site config; the publish gate lives here |
-| `sync-vault.ps1` | vault → `content/` mirror |
+| `content/` | published notes only — **generated, do not hand-edit** |
+| `content/index.md` | landing page — repo-owned, never touched by the sync |
+| `content/NOT-PUBLISHED-canary.md` | CI fixture — repo-owned, never published |
+| `quartz.config.yaml` | site config, theme, plugins |
+| `sync-vault.ps1` | the publication gate: vault → `content/` |
 | `.github/workflows/deploy.yml` | build, guards, deploy |
 | `public/` | build output, gitignored |
 
-`content/` currently holds placeholder notes so the pipeline could be tested
-before the real vault existed. The first `sync-vault.ps1` run replaces all of
-them.
+Everything in `content/` other than the two repo-owned files above is a note
+that carried `publish: true` at the last sync. If you find something there you
+did not intend to publish, the flag is on it in the vault — clear the flag and
+re-run the sync.
