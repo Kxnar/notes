@@ -40,6 +40,15 @@ jobs:
 
       - name: Guard - the publication gate is actually on
         run: |
+          # Assert the fixture exists before trusting a grep that it is
+          # absent. Without this the guard is vacuous the moment the canary
+          # stops being checked in - it would be looking for a file nothing
+          # produces and passing every time. sync-vault.ps1 protects the
+          # canary from /MIR for the same reason; this is the backstop.
+          test -f content/NOT-PUBLISHED-canary.md || {
+            echo "::error::Canary fixture is missing from content/ - the publication-gate guard below cannot prove anything. Restore content/NOT-PUBLISHED-canary.md."
+            exit 1
+          }
           if grep -rqil 'NOT-PUBLISHED-canary\|not-published-canary' public/; then
             echo "::error::Canary note reached the build - explicit-publish is not filtering."
             grep -ril 'canary' public/ || true

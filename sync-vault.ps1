@@ -58,24 +58,53 @@ if (-not (Test-Path -LiteralPath $target)) {
 # publish flag alone - defence in depth is the whole design here.
 $excludeDirs = @(
   '.obsidian', '.trash', '.git', '.smart-env',
-  'templates', 'meta', 'private', 'journal', 'daily'
+  'templates', 'meta', 'private', 'journal', 'daily',
+  # brain2's own scratch and admin areas. '1 fleeting' is by definition
+  # unfinished thinking. '4 management' is the one that matters: it holds
+  # verbatim transcripts of other people's YouTube videos, plus prompt
+  # files and binaries. The publish flag would keep those off the *site*,
+  # but this repo is PUBLIC - copying them here publishes them on GitHub
+  # whatever the build then does. The gate has to be the copy, not the build.
+  '1 fleeting', '4 management'
 )
 
 # OneDrive conflict copies. A vault synced through OneDrive can quietly
 # sprout "Note-DESKTOP-AB1CD.md" beside "Note.md"; if the original carried
 # publish: true, so does the copy.
 $excludeFiles = @(
-  '*-DESKTOP-*.md', '*-LAPTOP-*.md', '* - Copy.md', '*.conflict.md'
+  '*-DESKTOP-*.md', '*-LAPTOP-*.md', '* - Copy.md', '*.conflict.md',
+  # Vault plumbing, not notes.
+  'AGENTS.md', 'CLAUDE.md',
+  # --- repo-owned files, protected from /MIR ---------------------------
+  # /XF excludes a name from the *destination* scan as well as the source,
+  # so these survive the mirror instead of being purged as "extras".
+  #
+  #   index.md               the site's landing page. Site chrome, not a
+  #                          note - it has to exist even when the vault is
+  #                          empty or `/notes/` 404s.
+  #   NOT-PUBLISHED-canary.md the fixture the CI publication-gate guard
+  #                          greps for. Without this line the first sync
+  #                          deletes it and the guard passes vacuously
+  #                          forever - it would be looking for a file that
+  #                          no longer exists.
+  #
+  # Cost of the `index.md` entry: a vault note literally named `index.md`
+  # will never sync. Quartz's folder-page plugin generates folder listings
+  # on its own, so folder notes are not needed for navigation.
+  'index.md', 'NOT-PUBLISHED-canary.md'
 )
 
 $roboArgs = @(
   $VaultPath, $target, '*.md',
   '/MIR',
   '/XD') + $excludeDirs + @('/XF') + $excludeFiles + @(
-  '/NFL', '/NDL', '/NJH', '/NJS', '/NP'
+  '/NJH', '/NJS', '/NP'
 )
 
+# A dry run exists to show what would change, so keep robocopy's file list
+# under -WhatIf and suppress it only on a real run.
 if ($WhatIfPreference) { $roboArgs += '/L' }
+else { $roboArgs += @('/NFL', '/NDL') }
 
 Write-Host "vault  : $VaultPath"
 Write-Host "content: $target"
@@ -95,8 +124,16 @@ Write-Host "$count markdown files in content/"
 
 # The publish flag is the gate, so report it. A sync that leaves this at 0
 # builds an empty site.
-$published = (Select-String -Path (Join-Path $target '**\*.md') `
-                -Pattern '^publish:\s*true' -List -ErrorAction SilentlyContinue |
+# Two bugs lived here. PowerShell's -Path globbing does not treat `**` as
+# recursive - it behaves like a single `*`, so this only ever looked one
+# directory down and missed content/ root entirely. And the pattern required
+# a bare `true`, while Obsidian's properties UI writes `publish: "true"` when
+# the property is typed as Text rather than Checkbox - which is exactly what
+# brain2 currently has. Together they reported 1 where the answer was 8, and
+# would report 0 for the real vault. Enumerate recursively, accept both forms
+# (the explicit-publish filter itself accepts `true` and `"true"`).
+$published = (Get-ChildItem -LiteralPath $target -Recurse -Filter *.md -File |
+              Select-String -Pattern '^publish:\s*(true|"true"|''true'')\s*$' -List |
               Measure-Object).Count
 Write-Host "$published carry 'publish: true' and will go live"
 if ($published -eq 0) {
